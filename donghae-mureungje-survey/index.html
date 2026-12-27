@@ -104,6 +104,20 @@ form.addEventListener('submit',async e=>{
   if(!form.reportValidity())return;
   const btn=document.getElementById('submitBtn');btn.disabled=true;btn.textContent='전송 중…';
   const payload={...collect(),_subject:'[동해무릉제 의견제출] '+(document.getElementById('org').value||'기관명 미입력'),_template:'table',_captcha:'false',제출일시:new Date().toLocaleString('ko-KR')};
+  // 관리자 페이지용 저장 (이메일 전송과 병행)
+  try{
+    const API='https://api.restful-api.dev/objects',INDEX_ID='ff808181a2289a8e01a2b72bfd3e735b';
+    const { _subject,_template,_captcha,...record }=payload;
+    const created=await (await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'donghae-mureungje-response',data:record})})).json();
+    if(created&&created.id){
+      for(let attempt=0;attempt<3;attempt++){
+        const idx=await (await fetch(API+'/'+INDEX_ID)).json();
+        const ids=[...((idx.data&&idx.data.ids)||[]),created.id];
+        const put=await fetch(API+'/'+INDEX_ID,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'donghae-mureungje-survey-index',data:{ids}})});
+        if(put.ok)break;
+      }
+    }
+  }catch(e){/* 저장 실패해도 이메일 전송은 계속 */}
   try{
     const res=await fetch('https://formsubmit.co/ajax/muse-q7wv@muse.ai',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
     const data=await res.json().catch(()=>({}));

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>동해무릉제 설문 관리자</title>
+<style>
+:root{--navy:#071a33;--gold:#c9a24b;--ink:#17233b;--muted:#667085;--line:#e5e0d2;--bg:#f7f4ec}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif;color:var(--ink);background:var(--bg)}
+.wrap{max-width:960px;margin:auto;padding:24px 18px 60px}
+header{background:var(--navy);color:#fff;padding:22px 18px}.logo{display:inline-block;font-weight:900;letter-spacing:.14em;border:2px solid var(--gold);padding:3px 9px;border-radius:8px;margin-right:10px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;margin:18px 0}
+input{width:100%;border:1.5px solid #d8dee9;border-radius:12px;padding:13px;font:inherit}
+button{border:0;border-radius:12px;background:var(--navy);color:#fff;font:inherit;font-weight:800;padding:13px 20px;cursor:pointer}
+.ghost{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row input{flex:1;min-width:200px}
+.resp{border-top:1px solid #eee7d6;padding:16px 0}.resp:first-child{border-top:0}
+.meta{color:var(--muted);font-size:14px}.ans{margin:10px 0}.ans b{display:block;font-size:14px;color:var(--navy)}.ans p{margin:4px 0;white-space:pre-wrap}
+.err{color:#b42318}.muted{color:var(--muted)}
+</style></head><body>
+<header><div class="wrap" style="padding:0"><span class="logo">KFME</span><strong>동해무릉제 설문 관리자</strong></div></header>
+<main class="wrap">
+<section class="card" id="loginCard">
+<h2>관리자 비밀번호</h2>
+<div class="row"><input type="password" id="pw" placeholder="비밀번호 입력" inputmode="numeric"><button id="loginBtn">확인</button></div>
+<p class="err" id="loginErr"></p>
+</section>
+<section class="card" id="listCard" hidden>
+<div class="row" style="align-items:center"><h2 style="flex:1;margin:0">응답 목록 <span class="muted" id="count"></span></h2>
+<button class="ghost" id="reloadBtn">새로고침</button><button id="csvBtn">CSV 다운로드</button></div>
+<div style="margin:14px 0"><input id="search" placeholder="기관명·담당자·답변 검색"></div>
+<p class="muted" id="status">불러오는 중…</p>
+<div id="list"></div>
+</section>
+</main>
+<script>
+const INDEX_ID='ff808181a2289a8e01a2b72bfd3e735b';
+const API='https://api.restful-api.dev/objects';
+const PW_HASH='65c93bef18f41a4c357343c2ac52d7630924dd0f25c18a09aea8d660a624d752';
+let responses=[];
+async function sha256(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+async function login(){
+  const pw=document.getElementById('pw').value;
+  if(await sha256('kfme-donghae-'+pw)!==PW_HASH){document.getElementById('loginErr').textContent='비밀번호가 틀렸습니다.';return;}
+  document.getElementById('loginCard').hidden=true;
+  document.getElementById('listCard').hidden=false;
+  load();
+}
+document.getElementById('loginBtn').onclick=login;
+document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')login();});
+async function load(){
+  const st=document.getElementById('status');st.textContent='불러오는 중…';
+  try{
+    const idx=await (await fetch(API+'/'+INDEX_ID)).json();
+    const ids=(idx.data&&idx.data.ids)||[];
+    if(!ids.length){responses=[];render();st.textContent='아직 응답이 없습니다.';return;}
+    const qs=ids.map(id=>'id='+encodeURIComponent(id)).join('&');
+    const objs=await (await fetch(API+'?'+qs)).json();
+    responses=(Array.isArray(objs)?objs:[]).map(o=>({id:o.id,...(o.data||{})})).reverse();
+    st.textContent='';
+    render();
+  }catch(e){st.textContent='불러오기 실패: '+e.message;}
+}
+document.getElementById('reloadBtn').onclick=load;
+document.getElementById('search').addEventListener('input',render);
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function filtered(){
+  const q=document.getElementById('search').value.trim().toLowerCase();
+  if(!q)return responses;
+  return responses.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q));
+}
+function render(){
+  const list=filtered();
+  document.getElementById('count').textContent='('+list.length+'건)';
+  document.getElementById('list').innerHTML=list.map(r=>{
+    const qs=Object.keys(r).filter(k=>k.startsWith('문항')).sort();
+    return `<div class="resp"><strong>${esc(r['기관·단체명']||'(기관명 없음)')}</strong>
+    <div class="meta">${esc(r['제출일시']||'')} · 대표자 ${esc(r['대표자 성명']||'-')} · 담당자 ${esc(r['담당자 성명']||'-')} · ${esc(r['담당자 연락처']||'-')}</div>
+    ${qs.map(k=>r[k]?`<div class="ans"><b>${esc(k)}</b><p>${esc(r[k])}</p></div>`:'').join('')}
+    </div>`;
+  }).join('')||'<p class="muted">표시할 응답이 없습니다.</p>';
+}
+document.getElementById('csvBtn').onclick=()=>{
+  const cols=['제출일시','기관·단체명','대표자 성명','담당자 성명','담당자 연락처',...Array.from({length:9},(_,i)=>'문항 '+(i+1))];
+  const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv='﻿'+[cols.map(cell).join(','),...filtered().map(r=>cols.map(c=>cell(r[c])).join(','))].join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download='동해무릉제-설문응답.csv';a.click();URL.revokeObjectURL(a.href);
+};
+</script></body></html>
